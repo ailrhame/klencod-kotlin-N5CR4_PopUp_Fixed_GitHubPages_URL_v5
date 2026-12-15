@@ -2,31 +2,33 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>&#8203;</title>
+<meta name="color-scheme" content="dark">
+<title></title>
 <style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent!important}
-body{background-color:transparent!important}
-#pic{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:transparent}
-#transparent-layer{position:fixed;inset:0;z-index:2;background:transparent;pointer-events:none}
+:root,html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:transparent!important}
+html,body{background-color:transparent!important}
+body{-webkit-tap-highlight-color:transparent}
+#tap{position:fixed;inset:0;width:100vw;height:100dvh;margin:0;padding:0;border:0;outline:0;background:transparent!important;opacity:0;z-index:10;cursor:default}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<img id="pic" alt="" hidden>
-<div id="transparent-layer" aria-hidden="true"></div>
+<button id="tap" type="button" aria-label="start" hidden></button>
 <script>
 (() => {
   'use strict';
-
   const params = new URLSearchParams(window.location.search);
 
-  function decodePayload(encoded) {
+  function fromB64Url(encoded) {
     const base64 = String(encoded || '').replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64 + '='.repeat((4 - base64.length % 4) % 4);
-    const binary = window.atob(padded);
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    return base64 + '='.repeat((4 - base64.length % 4) % 4);
+  }
+
+  function decodePayload(encoded) {
+    const binary = window.atob(fromB64Url(encoded));
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   }
 
@@ -40,7 +42,7 @@ body{background-color:transparent!important}
       }
     }
     const fallbackMessages = (params.get('messages') || params.get('message') || 'مرحباً بك!')
-      .split('|').map((m) => m.trim()).filter(Boolean);
+      .split('|').map(message => message.trim()).filter(Boolean);
     return {
       messages: fallbackMessages,
       repeat: params.get('repeat') || fallbackMessages[fallbackMessages.length - 1] || 'تنبيه!',
@@ -52,7 +54,7 @@ body{background-color:transparent!important}
 
   const config = readConfiguration();
   const messages = Array.isArray(config.messages)
-    ? config.messages.map((v) => String(v)).filter((v) => v.trim().length > 0)
+    ? config.messages.map(value => String(value)).filter(value => value.trim().length > 0)
     : [];
   const repeatMessage = String(config.repeat || messages[messages.length - 1] || 'تنبيه!');
   const requestedCount = Number(config.count);
@@ -78,31 +80,42 @@ body{background-color:transparent!important}
   }
 
   const destinationUrl = normalizeDestination(config.url);
-  const imageUrl = normalizeDestination(config.image);
-  const pic = document.getElementById('pic');
-
+  const tap = document.getElementById('tap');
   let currentIndex = 0;
   let running = false;
   let stopped = false;
   let nextTimer = null;
 
+  function messageAt(index) {
+    return messages[index] || repeatMessage || 'تنبيه!';
+  }
+
   function finishSequence() {
     running = false;
-    // After the last alert, go to the optional destination automatically.
     if (destinationUrl) window.location.assign(destinationUrl);
   }
 
   function showNextAlert() {
     if (!running || stopped) return;
-    if (currentIndex >= total) { finishSequence(); return; }
-
-    // No native alert or visible message is created. Each cycle is timed silently.
-    currentIndex += 1;
     if (currentIndex >= total) {
       finishSequence();
       return;
     }
-    nextTimer = window.setTimeout(showNextAlert, pauseMs);
+    const message = messageAt(currentIndex);
+    nextTimer = window.setTimeout(() => {
+      if (!running || stopped) return;
+      try {
+        window.alert(message);
+      } catch (error) {
+        running = false;
+        tap.hidden = false;
+        return;
+      }
+      currentIndex += 1;
+      if (stopped) return;
+      if (currentIndex >= total) finishSequence();
+      else nextTimer = window.setTimeout(showNextAlert, pauseMs);
+    }, 80);
   }
 
   function startSequence() {
@@ -111,28 +124,22 @@ body{background-color:transparent!important}
     currentIndex = 0;
     stopped = false;
     running = true;
+    tap.hidden = true;
     showNextAlert();
   }
 
+  tap.addEventListener('click', startSequence);
   window.addEventListener('pagehide', () => {
     stopped = true;
     running = false;
     window.clearTimeout(nextTimer);
-  });
-
-  function begin() {
-    startSequence();
-  }
+  }, { once: true });
 
   window.addEventListener('load', () => {
-    if (!imageUrl) { window.setTimeout(begin, 400); return; }
-    // Optional image: wait until it is shown (or fails / times out) so it is visible behind the alerts.
-    let started = false;
-    const go = () => { if (started) return; started = true; window.setTimeout(begin, 250); };
-    pic.addEventListener('load', () => { pic.hidden = false; go(); });
-    pic.addEventListener('error', () => { pic.hidden = true; go(); });
-    window.setTimeout(go, 3000);
-    pic.src = imageUrl;
+    startSequence();
+    window.setTimeout(() => {
+      if (!running && currentIndex === 0) tap.hidden = false;
+    }, 500);
   }, { once: true });
 })();
 </script>
